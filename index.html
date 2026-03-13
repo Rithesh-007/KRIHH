@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KRIH ARCADE SHOOTER</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #141428;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    overflow: hidden;
+    font-family: Arial, sans-serif;
+  }
+  canvas {
+    cursor: none;
+    border: 2px solid #0cf;
+    display: block;
+    max-width: 100vw;
+    max-height: 100vh;
+  }
+</style>
+</head>
+<body>
+<canvas id="game" width="1000" height="650"></canvas>
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const WIDTH = 1000, HEIGHT = 650;
+
+// ---------- ASSETS ----------
+const bgImg = new Image();
+bgImg.src = "bg.jpg";
+
+const targetImg = new Image();
+targetImg.src = "krih.png";
+
+function loadSound(src) {
+  try {
+    const a = new Audio(src);
+    a.preload = "auto";
+    return a;
+  } catch { return null; }
+}
+const shootSound = loadSound("shoot.mp3");
+const hitSound   = loadSound("hit.mp3");
+const missSound  = loadSound("miss.mp3");
+
+function playSound(snd) {
+  if (!snd) return;
+  const clone = snd.cloneNode();
+  clone.volume = snd.volume;
+  clone.play().catch(() => {});
+}
+
+// ---------- STATE ----------
+let score = 0, combo = 0;
+let particles = [];
+let message = "", messageTimer = 0;
+const GAME_TIME = 30;
+let startTime = null;
+let gameStarted = false;
+let mouseX = WIDTH / 2, mouseY = HEIGHT / 2;
+
+// ---------- TARGET CLASS ----------
+class Target {
+  constructor() {
+    this.size = 90;
+    this.x = 50 + Math.random() * (WIDTH - 100 - this.size);
+    this.y = 80 + Math.random() * (HEIGHT - 160 - this.size);
+    this.sx = (Math.random() < 0.5 ? -1 : 1) * (3 + Math.random());
+    this.sy = (Math.random() < 0.5 ? -1 : 1) * (3 + Math.random());
+  }
+  move() {
+    this.x += this.sx;
+    this.y += this.sy;
+    if (this.x <= 0 || this.x >= WIDTH - this.size) this.sx *= -1;
+    if (this.y <= 60 || this.y >= HEIGHT - this.size) this.sy *= -1;
+  }
+  draw() {
+    ctx.strokeStyle = "rgb(255,70,70)";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(this.x, this.y, this.size, this.size);
+    ctx.drawImage(targetImg, this.x + 5, this.y + 5, 80, 80);
+  }
+  contains(px, py) {
+    return px >= this.x && px <= this.x + this.size && py >= this.y && py <= this.y + this.size;
+  }
+}
+
+let targets = [new Target(), new Target(), new Target()];
+
+// ---------- MOUSE TRACKING ----------
+canvas.addEventListener("mousemove", e => {
+  const r = canvas.getBoundingClientRect();
+  mouseX = (e.clientX - r.left) * (WIDTH / r.width);
+  mouseY = (e.clientY - r.top) * (HEIGHT / r.height);
+});
+
+canvas.addEventListener("click", e => {
+  if (!gameStarted) {
+    gameStarted = true;
+    startTime = performance.now();
+    return;
+  }
+  const remaining = Math.max(0, GAME_TIME - Math.floor((performance.now() - startTime) / 1000));
+  if (remaining <= 0) return;
+
+  playSound(shootSound);
+  const r = canvas.getBoundingClientRect();
+  const mx = (e.clientX - r.left) * (WIDTH / r.width);
+  const my = (e.clientY - r.top) * (HEIGHT / r.height);
+
+  let hit = false;
+  for (let i = 0; i < targets.length; i++) {
+    if (targets[i].contains(mx, my)) {
+      score += 10 + combo * 2;
+      combo++;
+      hit = true;
+      playSound(hitSound);
+      message = "Nice shot! Evil KRIH eliminated.";
+      messageTimer = 90;
+      for (let j = 0; j < 15; j++) {
+        particles.push({ x: mx, y: my, vx: (Math.random() - 0.5) * 10, vy: (Math.random() - 0.5) * 10 });
+      }
+      targets[i] = new Target();
+      break;
+    }
+  }
+  if (!hit) {
+    combo = 0;
+    playSound(missSound);
+    message = "You missed! KRIH might steal someone else's food!";
+    messageTimer = 90;
+  }
+});
+
+// ---------- DRAW LOOP ----------
+function draw() {
+  // Background
+  if (bgImg.complete && bgImg.naturalWidth) {
+    ctx.drawImage(bgImg, 0, 0, WIDTH, HEIGHT);
+  } else {
+    ctx.fillStyle = "rgb(40,40,60)";
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  }
+
+  let remaining = GAME_TIME;
+  if (gameStarted && startTime !== null) {
+    remaining = Math.max(0, GAME_TIME - Math.floor((performance.now() - startTime) / 1000));
+  }
+
+  // Start screen
+  if (!gameStarted) {
+    ctx.fillStyle = "rgba(0,0,0,0.6)";
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    ctx.fillStyle = "#fff";
+    ctx.font = "60px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText("KRIH ARCADE SHOOTER", WIDTH / 2, HEIGHT / 2 - 40);
+    ctx.font = "28px Arial";
+    ctx.fillText("Click anywhere to start!", WIDTH / 2, HEIGHT / 2 + 20);
+    ctx.textAlign = "left";
+    drawCrosshair();
+    requestAnimationFrame(draw);
+    return;
+  }
+
+  // Targets
+  if (remaining > 0) {
+    for (const t of targets) { t.move(); t.draw(); }
+  }
+
+  // Particles
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx; p.y += p.vy;
+    ctx.fillStyle = "rgb(255,70,70)";
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+    ctx.fill();
+    if (p.x < 0 || p.x > WIDTH || p.y < 0 || p.y > HEIGHT) particles.splice(i, 1);
+  }
+
+  // UI Panel
+  ctx.fillStyle = "rgb(30,30,30)";
+  ctx.fillRect(0, 0, WIDTH, 60);
+  ctx.strokeStyle = "rgb(0,200,255)";
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(0, 60); ctx.lineTo(WIDTH, 60); ctx.stroke();
+
+  ctx.fillStyle = "#fff";
+  ctx.font = "28px Arial";
+  ctx.textAlign = "left";
+  ctx.fillText("Score: " + score, 20, 40);
+  ctx.fillText("Combo: " + combo, 200, 40);
+  ctx.fillText("Time: " + remaining, 400, 40);
+
+  // Message
+  if (messageTimer > 0) {
+    ctx.fillStyle = "#fff";
+    ctx.font = "28px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText(message, WIDTH / 2, HEIGHT - 20);
+    ctx.textAlign = "left";
+    messageTimer--;
+  }
+
+  // Game Over
+  if (remaining === 0) {
+    ctx.fillStyle = "rgba(0,0,0,0.5)";
+    ctx.fillRect(0, 60, WIDTH, HEIGHT - 60);
+    ctx.fillStyle = "#fff";
+    ctx.textAlign = "center";
+    ctx.font = "60px Arial";
+    ctx.fillText("MISSION COMPLETE", WIDTH / 2, 280);
+    ctx.font = "28px Arial";
+    ctx.fillText("Yeahh! You killed all evil KRIHs.", WIDTH / 2, 340);
+    ctx.fillText("Final Score: " + score, WIDTH / 2, 390);
+    ctx.textAlign = "left";
+  }
+
+  drawCrosshair();
+  requestAnimationFrame(draw);
+}
+
+function drawCrosshair() {
+  ctx.strokeStyle = "rgb(0,255,255)";
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(mouseX, mouseY, 18, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(mouseX, mouseY, 6, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = "rgb(0,255,255)";
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(mouseX - 20, mouseY); ctx.lineTo(mouseX + 20, mouseY); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(mouseX, mouseY - 20); ctx.lineTo(mouseX, mouseY + 20); ctx.stroke();
+}
+
+// Start rendering
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
